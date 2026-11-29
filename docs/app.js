@@ -353,16 +353,17 @@
         holder.innerHTML = "";
         const seenWords = new Set();
         let prev = null;
-        for (const [word] of entries) {
+        for (const [word, reading] of entries) {
           if (seenWords.has(word)) continue;
           seenWords.add(word);
           const wd = document.createElement("div");
           wd.className = "rhyme-word";
-          // 直前の単語と「同じ位置」で2文字以上かぶったら、この単語全体を ( ) 入りで灰色にする
-          // （頭でなく文中でもよい。位置が違うかぶりは対象外）
+          // 直前の単語と「読みの同じ位置」で2文字以上かぶったら、この単語全体を ( ) 入りで灰色にする
+          // （表記でなく読みで比べる。頭でなく文中でもよい。位置が違うかぶりは対象外）
           let dup = false;
+          const cur = reading || word;
           if (prev) {
-            const a = Array.from(prev), b = Array.from(word);
+            const a = Array.from(prev), b = Array.from(cur);
             const m = Math.min(a.length, b.length);
             let run = 0;
             for (let i = 0; i < m; i++) {
@@ -379,7 +380,7 @@
             wd.textContent = word;
           }
           holder.appendChild(wd);
-          prev = word;
+          prev = cur;
         }
       } catch (e) {
         holder.textContent = "読み込みに失敗しました";
