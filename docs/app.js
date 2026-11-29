@@ -14,13 +14,14 @@
       : ["pages-data"];
 
   // データの版数。データファイルを差し替えたら上げる（ブラウザ/CDNの古いキャッシュ対策）
-  const DATA_VER = "20261129-3";
+  const DATA_VER = "20261129-4";
 
-  // 短い音をくり返すだけの語（おらおらおら…・もしもしもし…等）は検索・韻探しとも表示しない
+  // 短い音を5回以上くり返すだけの語（おらおらおら…・もしもしもし…等）は検索・韻探しとも表示しない
+  // （3〜4回のくり返しや、意味のある言葉のくり返しは残す）
   function isJunkReading(red) {
     const ch = Array.from(red || "");
     const n = ch.length;
-    for (const [p, mink] of [[1, 5], [2, 3], [3, 3]]) {
+    for (const [p, mink] of [[1, 5], [2, 5], [3, 5]]) {
       let k = 0;
       while ((k + 1) * p <= n) {
         let ok = true;
