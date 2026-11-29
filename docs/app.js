@@ -2,14 +2,20 @@
 /* 韻探し GitHub Pages版: 事前計算した静的索引を必要な分だけ読み込んで検索する。 */
 (function () {
   const params = new URLSearchParams(location.search);
-  const DATA_BASE =
-    params.get("data") ||
-    (location.hostname.endsWith("github.io")
-      ? "https://cdn.jsdelivr.net/gh/ninnniku0811/-@main/pages-data"
-      : "pages-data");
+  // jsDelivr が混雑時に 403 を返すことがあるため、raw.githubusercontent を主にし、
+  // 失敗時はもう一方へ切り替えながら数回リトライする。
+  const DATA_BASES = params.get("data")
+    ? [params.get("data")]
+    : location.hostname.endsWith("github.io")
+      ? [
+          "https://raw.githubusercontent.com/ninnniku0811/-/main/pages-data",
+          "https://cdn.jsdelivr.net/gh/ninnniku0811/-@main/pages-data",
+        ]
+      : ["pages-data"];
 
   const core = window.RhymeCore;
   const enc = new TextEncoder();
+  const dec = new TextDecoder();
   const cache = new Map();
 
   function fnv1a(str) {
@@ -21,24 +27,35 @@
     return h >>> 0;
   }
 
-  async function fetchRaw(path) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function fetchBuf(path) {
     if (cache.has(path)) return cache.get(path);
     const p = (async () => {
-      const res = await fetch(`${DATA_BASE}/${path}`);
-      if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-      return res;
+      let lastErr = null;
+      for (let round = 0; round < 4; round++) {
+        for (const base of DATA_BASES) {
+          try {
+            const res = await fetch(`${base}/${path}`);
+            if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+            return await res.arrayBuffer();
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        if (round < 3) await sleep(300 * (round + 1));
+      }
+      throw lastErr || new Error(`${path}: fetch failed`);
     })();
-    cache.set(path, p.then((r) => r.clone()));
+    cache.set(path, p);
+    p.catch(() => cache.delete(path));
     return p;
   }
   async function fetchText(path) {
-    const res = await fetchRaw(path);
-    return res.text();
+    return dec.decode(await fetchBuf(path));
   }
   async function fetchU32(path) {
-    const res = await fetchRaw(path);
-    const buf = await res.arrayBuffer();
-    return new Uint32Array(buf);
+    return new Uint32Array(await fetchBuf(path));
   }
 
   let meta = null;
