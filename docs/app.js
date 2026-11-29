@@ -358,13 +358,17 @@
           seenWords.add(word);
           const wd = document.createElement("div");
           wd.className = "rhyme-word";
-          // 直前の単語と頭の2文字以上がかぶったら、この単語全体を ( ) 入りで灰色にする
+          // 直前の単語と「同じ位置」で2文字以上かぶったら、この単語全体を ( ) 入りで灰色にする
+          // （頭でなく文中でもよい。位置が違うかぶりは対象外）
           let dup = false;
           if (prev) {
             const a = Array.from(prev), b = Array.from(word);
-            let n = 0;
-            while (n < a.length && n < b.length && a[n] === b[n]) n++;
-            dup = n >= 2;
+            const m = Math.min(a.length, b.length);
+            let run = 0;
+            for (let i = 0; i < m; i++) {
+              run = a[i] === b[i] ? run + 1 : 0;
+              if (run >= 2) { dup = true; break; }
+            }
           }
           if (dup) {
             const sp = document.createElement("span");
