@@ -74,6 +74,54 @@
     return new Uint32Array(await fetchBuf(path));
   }
 
+  // バイト範囲だけ取る（post.bin等の巨大ファイル用）。Range非対応のCDNが
+  // 200で全文を返したら、全文をキャッシュに入れてそこから切り出す。
+  const rangeCache = new Map();
+  async function fetchRange(path, start, end) { // [start, end) バイト
+    const ck = `${path}:${start}:${end}`;
+    if (rangeCache.has(ck)) return rangeCache.get(ck);
+    const p = (async () => {
+      if (cache.has(path)) {
+        const full = await cache.get(path);
+        return new Uint8Array(full.slice(start, end));
+      }
+      let lastErr = null;
+      for (let round = 0; round < 6; round++) {
+        for (const base of DATA_BASES) {
+          await fetchGate();
+          try {
+            const res = await fetch(`${base}/${path}`, { headers: { Range: `bytes=${start}-${end - 1}` } });
+            if (res.status === 206) return new Uint8Array(await res.arrayBuffer());
+            if (res.status === 200) {
+              const full = await res.arrayBuffer();
+              if (!cache.has(path)) cache.set(path, Promise.resolve(full));
+              return new Uint8Array(full.slice(start, end));
+            }
+            throw new Error(`${path}: HTTP ${res.status}`);
+          } catch (e) {
+            lastErr = e;
+          } finally {
+            fetchRelease();
+          }
+        }
+        if (round < 5) await sleep(400 * (round + 1));
+      }
+      throw lastErr || new Error(`${path}: fetch failed`);
+    })();
+    rangeCache.set(ck, p);
+    p.catch(() => { if (rangeCache.get(ck) === p) rangeCache.delete(ck); });
+    return p;
+  }
+  // base_off.bin で kid の範囲を引き、base.bin のその部分だけを取る
+  async function postingsSlice(base, kid) {
+    const offBuf = await fetchRange(`${base}_off.bin`, kid * 4, kid * 4 + 8);
+    const off = new Uint32Array(offBuf.buffer, offBuf.byteOffset, 2);
+    const start = off[0], end = off[1];
+    if (end <= start) return [];
+    const buf = await fetchRange(`${base}.bin`, start * 4, end * 4);
+    return Array.from(new Uint32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4));
+  }
+
   let meta = null;
   async function loadMeta() {
     if (!meta) meta = JSON.parse(await fetchText("meta.json"));
@@ -125,31 +173,6 @@
   }
 
   // ---- ルール別索引 ----
-  const ruleCache = new Map();
-  async function loadRule(rl) {
-    if (ruleCache.has(rl)) return ruleCache.get(rl);
-    const p = (async () => {
-      const m = await loadMeta();
-      const [post, postOff] = await Promise.all([
-        fetchU32(`r${rl}/post.bin`),
-        fetchU32(`r${rl}/post_off.bin`),
-      ]);
-      let hpost = null, hpostOff = null;
-      if (m.hardKeyCount && m.hardKeyCount[rl] > 0) {
-        [hpost, hpostOff] = await Promise.all([
-          fetchU32(`r${rl}/hpost.bin`),
-          fetchU32(`r${rl}/hpost_off.bin`),
-        ]);
-      }
-      return { post, postOff, hpost, hpostOff };
-    })();
-    p.catch(() => {
-      if (ruleCache.get(rl) === p) ruleCache.delete(rl);
-    });
-    ruleCache.set(rl, p);
-    return p;
-  }
-
   async function findKeyId(rl, key, kind) {
     // kind: "kh" (母音キー) or "hh" (分類タグ)
     const h = fnv1a(key);
@@ -174,17 +197,16 @@
   }
 
   async function postingsFor(rl, key) {
-    const { post, postOff } = await loadRule(rl);
     const kid = await findKeyId(rl, key, "kh");
     if (kid === null) return [];
-    return Array.from(post.subarray(postOff[kid], postOff[kid + 1]));
+    return postingsSlice(`r${rl}/post`, kid);
   }
   async function hardPostingsFor(rl, key) {
-    const { hpost, hpostOff } = await loadRule(rl);
-    if (!hpost) return [];
+    const m = await loadMeta();
+    if (!m.hardKeyCount || !(m.hardKeyCount[rl] > 0)) return [];
     const kid = await findKeyId(rl, key, "hh");
     if (kid === null) return [];
-    return Array.from(hpost.subarray(hpostOff[kid], hpostOff[kid + 1]));
+    return postingsSlice(`r${rl}/hpost`, kid);
   }
 
   // collect_search_results の再現
@@ -301,6 +323,7 @@
   // ---- 韻探しUI ----
   let finderGroups = []; // [key, count]
   let finderPage = 1;
+  let finderIO = null;
   const PAGE_SIZE = 40;
 
   async function renderFinderPage() {
@@ -320,17 +343,14 @@
     const div = document.createElement("div");
     div.className = "result-box";
     box.appendChild(div);
-    // グループごとに枠を先に並べ、中身は全グループ並行で読み込んで埋める
-    const jobs = pageGroups.map(([key]) => {
-      const kd = document.createElement("div");
-      kd.className = "rhyme-key";
-      kd.textContent = `ー${key}ー`;
-      div.appendChild(kd);
-      const holder = document.createElement("div");
-      div.appendChild(holder);
-      return (async () => {
+    // 枠と「読み込み中…」を先に出し、画面に入ったグループから順に読み込む
+    if (finderIO) finderIO.disconnect();
+    const loadGroup = async (key, holder) => {
+      try {
         const ids = await postingsFor(rl, key);
         const entries = await getWords(ids);
+        holder.classList.remove("muted");
+        holder.innerHTML = "";
         const seenWords = new Set();
         for (const [word] of entries) {
           if (seenWords.has(word)) continue;
@@ -340,11 +360,32 @@
           wd.textContent = word;
           holder.appendChild(wd);
         }
-      })().catch(() => {
+      } catch (e) {
         holder.textContent = "読み込みに失敗しました";
-      });
-    });
-    await Promise.all(jobs);
+      }
+    };
+    finderIO = "IntersectionObserver" in window
+      ? new IntersectionObserver((es) => {
+          for (const e of es) {
+            if (e.isIntersecting) {
+              finderIO.unobserve(e.target);
+              loadGroup(e.target.dataset.key, e.target);
+            }
+          }
+        }, { rootMargin: "600px" })
+      : null;
+    for (const [key] of pageGroups) {
+      const kd = document.createElement("div");
+      kd.className = "rhyme-key";
+      kd.textContent = `ー${key}ー`;
+      div.appendChild(kd);
+      const holder = document.createElement("div");
+      holder.className = "muted";
+      holder.textContent = "読み込み中…";
+      holder.dataset.key = key;
+      div.appendChild(holder);
+      if (finderIO) finderIO.observe(holder); else loadGroup(key, holder);
+    }
   }
 
   async function doFinder() {
