@@ -13,6 +13,9 @@
         ]
       : ["pages-data"];
 
+  // データの版数。データファイルを差し替えたら上げる（ブラウザ/CDNの古いキャッシュ対策）
+  const DATA_VER = "20261129-2";
+
   const core = window.RhymeCore;
   const enc = new TextEncoder();
   const dec = new TextDecoder();
@@ -50,7 +53,7 @@
         for (const base of DATA_BASES) {
           await fetchGate();
           try {
-            const res = await fetch(`${base}/${path}`);
+            const res = await fetch(`${base}/${path}?v=${DATA_VER}`);
             if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
             return await res.arrayBuffer();
           } catch (e) {
@@ -90,7 +93,7 @@
         for (const base of DATA_BASES) {
           await fetchGate();
           try {
-            const res = await fetch(`${base}/${path}`, { headers: { Range: `bytes=${start}-${end - 1}` } });
+            const res = await fetch(`${base}/${path}?v=${DATA_VER}`, { headers: { Range: `bytes=${start}-${end - 1}` } });
             if (res.status === 206) return new Uint8Array(await res.arrayBuffer());
             if (res.status === 200) {
               const full = await res.arrayBuffer();
