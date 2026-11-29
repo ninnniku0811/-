@@ -14,7 +14,24 @@
       : ["pages-data"];
 
   // データの版数。データファイルを差し替えたら上げる（ブラウザ/CDNの古いキャッシュ対策）
-  const DATA_VER = "20261129-2";
+  const DATA_VER = "20261129-3";
+
+  // 短い音をくり返すだけの語（おらおらおら…・もしもしもし…等）は検索・韻探しとも表示しない
+  function isJunkReading(red) {
+    const ch = Array.from(red || "");
+    const n = ch.length;
+    for (const [p, mink] of [[1, 5], [2, 3], [3, 3]]) {
+      let k = 0;
+      while ((k + 1) * p <= n) {
+        let ok = true;
+        for (let j = 0; j < p; j++) if (ch[k * p + j] !== ch[j]) { ok = false; break; }
+        if (!ok) break;
+        k++;
+      }
+      if (k >= mink && n - k * p <= 2) return true;
+    }
+    return false;
+  }
 
   const core = window.RhymeCore;
   const enc = new TextEncoder();
@@ -222,6 +239,7 @@
     for (let i = 0; i < ids.length; i++) {
       const [word, red] = entries[i];
       if (restrict && core.extPreRepFRed(red, rl) !== queryPreRep) continue;
+      if (isJunkReading(red)) continue;
       if (seen.has(ids[i])) continue;
       seen.add(ids[i]);
       results.push({ id: ids[i], word, red, hard: false });
@@ -233,6 +251,7 @@
         if (seen.has(hids[i])) continue;
         seen.add(hids[i]);
         const [word, red] = hentries[i];
+        if (isJunkReading(red)) continue;
         results.push({ id: hids[i], word, red, hard: true });
       }
     }
@@ -358,6 +377,7 @@
         let prev = null;
         for (const [word, reading] of entries) {
           if (seenWords.has(word)) continue;
+          if (isJunkReading(reading)) continue;
           seenWords.add(word);
           const wd = document.createElement("div");
           wd.className = "rhyme-word";
