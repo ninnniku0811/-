@@ -33,7 +33,7 @@
   let fetchInFlight = 0;
   const fetchWaiters = [];
   async function fetchGate() {
-    if (fetchInFlight >= 6) await new Promise((r) => fetchWaiters.push(r));
+    if (fetchInFlight >= 10) await new Promise((r) => fetchWaiters.push(r));
     fetchInFlight++;
   }
   function fetchRelease() {
@@ -311,31 +311,40 @@
     const start = (finderPage - 1) * PAGE_SIZE;
     const pageGroups = finderGroups.slice(start, start + PAGE_SIZE);
     const rl = Number(selected("frule"));
-    const div = document.createElement("div");
-    div.className = "result-box";
-    for (const [key] of pageGroups) {
-      const kd = document.createElement("div");
-      kd.className = "rhyme-key";
-      kd.textContent = `ー${key}ー`;
-      div.appendChild(kd);
-      const ids = await postingsFor(rl, key);
-      const entries = await getWords(ids);
-      const seenWords = new Set();
-      for (const [word] of entries) {
-        if (seenWords.has(word)) continue;
-        seenWords.add(word);
-        const wd = document.createElement("div");
-        wd.className = "rhyme-word";
-        wd.textContent = word;
-        div.appendChild(wd);
-      }
-    }
-    box.appendChild(div);
+    // ページ情報は先に出す（単語の読み込みを待たない）
     $("finder-pager").hidden = finderGroups.length === 0;
     $("finder-page-info").textContent =
       `${finderGroups.length ? start + 1 : 0}〜${Math.min(start + PAGE_SIZE, finderGroups.length)}グループ目 / 全${finderGroups.length}グループ（${finderPage}/${totalPages}ページ）`;
     $("finder-prev").disabled = finderPage <= 1;
     $("finder-next").disabled = finderPage >= totalPages;
+    const div = document.createElement("div");
+    div.className = "result-box";
+    box.appendChild(div);
+    // グループごとに枠を先に並べ、中身は全グループ並行で読み込んで埋める
+    const jobs = pageGroups.map(([key]) => {
+      const kd = document.createElement("div");
+      kd.className = "rhyme-key";
+      kd.textContent = `ー${key}ー`;
+      div.appendChild(kd);
+      const holder = document.createElement("div");
+      div.appendChild(holder);
+      return (async () => {
+        const ids = await postingsFor(rl, key);
+        const entries = await getWords(ids);
+        const seenWords = new Set();
+        for (const [word] of entries) {
+          if (seenWords.has(word)) continue;
+          seenWords.add(word);
+          const wd = document.createElement("div");
+          wd.className = "rhyme-word";
+          wd.textContent = word;
+          holder.appendChild(wd);
+        }
+      })().catch(() => {
+        holder.textContent = "読み込みに失敗しました";
+      });
+    });
+    await Promise.all(jobs);
   }
 
   async function doFinder() {
