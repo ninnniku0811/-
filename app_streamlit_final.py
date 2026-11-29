@@ -1173,11 +1173,45 @@ def add_length_count(length_counts, key):
 # ===========================
 # 単語辞書
 # words.txt      : 基本単語帳（従来方式で差し替えてよい）
+# words2.txt 以降 : 基本単語帳の分割ファイル。words.txt の続きとして
+#                  番号順に読み込む（無い番号があってもよい）。
 # user_words.txt : アプリから追加した単語専用。words.txt を差し替えても残る。
 # ===========================
 
 fd = os.path.dirname(os.path.abspath(__file__))
 wd_fl = os.path.join(fd, "words.txt")
+
+_WORDS_SPLIT_RE = re.compile(r"^words(\d+)\.txt$")
+
+
+def base_dictionary_files():
+    """基本単語帳のファイル一覧を読み込み順で返す。
+
+    words.txt を先頭に、同じフォルダにある words2.txt, words3.txt, ...
+    を番号の小さい順に続ける。分割ファイルが1つも無ければ
+    従来どおり words.txt だけになる。
+    """
+
+    files = [wd_fl]
+    numbered = []
+
+    try:
+        names = os.listdir(fd)
+    except OSError:
+        names = []
+
+    for name in names:
+        m = _WORDS_SPLIT_RE.match(name)
+        if not m:
+            continue
+        number = int(m.group(1))
+        if number < 2:
+            continue
+        numbered.append((number, os.path.join(fd, name)))
+
+    numbered.sort()
+    files.extend(path for _, path in numbered)
+    return files
 
 # アプリ更新で追加単語が消えないよう、ユーザー追加データは
 # アプリ本体とは別の固定フォルダへ保存する。
@@ -1269,12 +1303,13 @@ migrate_legacy_user_data()
 
 
 def read_dictionary_words():
-    """words.txt + user_words.txt を重複なし・登録順維持で返す。"""
+    """基本単語帳（words.txt + words2.txt 以降）+ user_words.txt を
+    重複なし・登録順維持で返す。"""
 
     words = []
     used = set()
 
-    for path in (wd_fl, user_wd_fl):
+    for path in (*base_dictionary_files(), user_wd_fl):
         try:
             with open(path, encoding="utf-8-sig") as f:
                 for line in f:
@@ -1294,10 +1329,12 @@ def read_dictionary_words():
 
 
 def dictionary_file_mtimes():
-    """キャッシュ更新判定用。基本辞書と追加辞書の更新時刻を返す。"""
+    """キャッシュ更新判定用。基本辞書（分割ファイル含む）と追加辞書の
+    更新時刻を返す。分割ファイルが増えた場合もタプルの長さが変わるため
+    キャッシュは作り直される。"""
 
     result = []
-    for path in (wd_fl, user_wd_fl):
+    for path in (*base_dictionary_files(), user_wd_fl):
         try:
             result.append(os.path.getmtime(path))
         except OSError:
@@ -3700,8 +3737,14 @@ with st.expander("未読漢字チェック"):
             w for w, _, _ in problems
         }
 
-        with open(wd_fl, encoding="utf-8") as f:
-            original_lines = f.readlines()
+        # 分割ファイル（words2.txt 以降）も含めた基本単語帳全体が対象。
+        original_lines = []
+        for dict_path in base_dictionary_files():
+            try:
+                with open(dict_path, encoding="utf-8") as f:
+                    original_lines.extend(f.readlines())
+            except FileNotFoundError:
+                continue
 
         filtered_lines = []
 
@@ -3924,28 +3967,29 @@ with st.expander("同一かなチェック"):
                 selected_map = st.session_state.samekana_choices
                 filtered_words = []
 
-                # 旧仕様どおり、出力対象は基本辞書 words.txt。
-                try:
-                    with open(wd_fl, encoding="utf-8-sig") as f:
-                        for line in f:
-                            word = line.strip()
-                            if not word or word.startswith("#"):
-                                continue
+                # 出力対象は基本辞書全体（words.txt + words2.txt 以降）。
+                for dict_path in base_dictionary_files():
+                    try:
+                        with open(dict_path, encoding="utf-8-sig") as f:
+                            for line in f:
+                                word = line.strip()
+                                if not word or word.startswith("#"):
+                                    continue
 
-                            kana = word_to_kana.get(word)
-                            if kana is None:
-                                filtered_words.append(word)
-                                continue
+                                kana = word_to_kana.get(word)
+                                if kana is None:
+                                    filtered_words.append(word)
+                                    continue
 
-                            selected = selected_map.get(
-                                kana,
-                                "（どれも除去しない）",
-                            )
+                                selected = selected_map.get(
+                                    kana,
+                                    "（どれも除去しない）",
+                                )
 
-                            if selected == "（どれも除去しない）" or word == selected:
-                                filtered_words.append(word)
-                except FileNotFoundError:
-                    filtered_words = []
+                                if selected == "（どれも除去しない）" or word == selected:
+                                    filtered_words.append(word)
+                    except FileNotFoundError:
+                        continue
 
                 st.session_state.samekana_filtered_text = "\n".join(filtered_words)
 
