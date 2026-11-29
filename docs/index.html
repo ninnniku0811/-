@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>韻探し</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>韻探し</h1>
+  <p class="caption" id="word-count">読み込み中…</p>
+
+  <section class="card">
+    <div class="row-label">変換ルール</div>
+    <div class="radio-row" id="rule-row">
+      <label><input type="radio" name="rule" value="0"> ばりかた</label>
+      <label><input type="radio" name="rule" value="1" checked> かため</label>
+      <label><input type="radio" name="rule" value="2"> ふつう</label>
+      <label><input type="radio" name="rule" value="3"> やわめ</label>
+      <label><input type="radio" name="rule" value="4"> 音節分け</label>
+      <label><input type="radio" name="rule" value="5"> こなおとし</label>
+    </div>
+    <div class="row-label">検索方法</div>
+    <div class="radio-row" id="mode-row">
+      <label><input type="radio" name="mode" value="word" checked> 単語で検索</label>
+      <label><input type="radio" name="mode" value="vowel"> 母音で検索</label>
+    </div>
+    <div class="search-row">
+      <input type="text" id="query" placeholder="検索語" autocomplete="off">
+      <button id="search-btn">検索</button>
+    </div>
+    <div id="search-status" class="status"></div>
+    <div id="search-result"></div>
+  </section>
+
+  <section class="card">
+    <h2>韻探し</h2>
+    <p class="hint">変換ルールと文字数を指定すると、その条件で同じ検索キーになる韻を一覧表示します。</p>
+    <div class="row-label">探す変換ルール</div>
+    <div class="radio-row" id="finder-rule-row">
+      <label><input type="radio" name="frule" value="0"> ばりかた</label>
+      <label><input type="radio" name="frule" value="1" checked> かため</label>
+      <label><input type="radio" name="frule" value="2"> ふつう</label>
+      <label><input type="radio" name="frule" value="3"> やわめ</label>
+      <label><input type="radio" name="frule" value="4"> 音節分け</label>
+      <label><input type="radio" name="frule" value="5"> こなおとし</label>
+    </div>
+    <div class="radio-row" id="finder-mode-row">
+      <label><input type="radio" name="fmode" value="exact" checked> ちょうど</label>
+      <label><input type="radio" name="fmode" value="atleast"> 以上</label>
+    </div>
+    <div class="search-row">
+      <label>検索キーの文字数 <input type="number" id="finder-len" value="4" min="1" max="100"></label>
+      <button id="finder-btn">この条件を表示</button>
+    </div>
+    <div id="finder-status" class="status"></div>
+    <div id="finder-result"></div>
+    <div class="pager" id="finder-pager" hidden>
+      <button id="finder-prev">← 前へ</button>
+      <span id="finder-page-info"></span>
+      <button id="finder-next">次へ →</button>
+    </div>
+  </section>
+
+  <p class="caption">GitHub Pages版（実験用）: 韻検索・韻探しのみ。単語データは事前計算した索引を使います。</p>
+</main>
+<script src="maps.js"></script>
+<script src="rhyme-core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
