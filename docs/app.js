@@ -320,6 +320,41 @@
     }
   }
 
+  // 2文字以上の単位が連続で繰り返されたら、2回目以降を ( ) 入りの灰色にする
+  // 例: 日本まるまる -> 日本まる + (まる) / ああああ -> ああ + (ああ)
+  function wordSegments(word) {
+    const ch = Array.from(word);
+    const segs = [];
+    let plain = "";
+    const flush = () => { if (plain) { segs.push({ t: plain, dup: false }); plain = ""; } };
+    let i = 0;
+    while (i < ch.length) {
+      let unit = 0;
+      const maxL = Math.floor((ch.length - i) / 2);
+      for (let L = 2; L <= maxL; L++) {
+        let ok = true;
+        for (let k = 0; k < L; k++) if (ch[i + k] !== ch[i + L + k]) { ok = false; break; }
+        if (ok) { unit = L; break; }
+      }
+      if (!unit) { plain += ch[i]; i++; continue; }
+      let reps = 1;
+      while (i + (reps + 1) * unit <= ch.length) {
+        let ok = true;
+        for (let k = 0; k < unit; k++) if (ch[i + k] !== ch[i + reps * unit + k]) { ok = false; break; }
+        if (!ok) break;
+        reps++;
+      }
+      plain += ch.slice(i, i + unit).join("");
+      flush();
+      for (let r = 1; r < reps; r++) {
+        segs.push({ t: `(${ch.slice(i + r * unit, i + (r + 1) * unit).join("")})`, dup: true });
+      }
+      i += reps * unit;
+    }
+    flush();
+    return segs;
+  }
+
   // ---- 韻探しUI ----
   let finderGroups = []; // [key, count]
   let finderPage = 1;
@@ -357,7 +392,16 @@
           seenWords.add(word);
           const wd = document.createElement("div");
           wd.className = "rhyme-word";
-          wd.textContent = word;
+          for (const seg of wordSegments(word)) {
+            if (!seg.dup) {
+              wd.appendChild(document.createTextNode(seg.t));
+            } else {
+              const sp = document.createElement("span");
+              sp.className = "dup";
+              sp.textContent = seg.t;
+              wd.appendChild(sp);
+            }
+          }
           holder.appendChild(wd);
         }
       } catch (e) {

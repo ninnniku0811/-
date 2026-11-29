@@ -24,3 +24,4 @@ button:disabled { opacity: .45; cursor: default; }
 .pager { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
 .error { color: #b00020; }
 .muted { color: #888; font-size: 0.9em; padding: 2px 0 6px; }
+.rhyme-word .dup { color: #9a9a9a; }
