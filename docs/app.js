@@ -358,8 +358,9 @@
           seenWords.add(word);
           const wd = document.createElement("div");
           wd.className = "rhyme-word";
-          // 直前の単語と「読みの同じ位置」で2文字以上かぶったら、この単語全体を ( ) 入りで灰色にする
-          // （表記でなく読みで比べる。頭でなく文中でもよい。位置が違うかぶりは対象外）
+          // 直前の単語と読みが2文字以上かぶったら、この単語全体を ( ) 入りで灰色にする
+          // かぶり = 同じ位置での連続一致、または末尾をそろえた連続一致（株式会社・証券取引所など）
+          // （表記でなく読みで比べる。頭・文中・末尾いずれでもよい）
           let dup = false;
           const cur = reading || word;
           if (prev) {
@@ -369,6 +370,11 @@
             for (let i = 0; i < m; i++) {
               run = a[i] === b[i] ? run + 1 : 0;
               if (run >= 2) { dup = true; break; }
+            }
+            if (!dup) {
+              let t = 0;
+              while (t < m && a[a.length - 1 - t] === b[b.length - 1 - t]) t++;
+              dup = t >= 2;
             }
           }
           if (dup) {
