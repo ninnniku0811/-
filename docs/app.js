@@ -29,21 +29,37 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // 同時取得を絞る（バーストでCDNに制限されにくくする）
+  let fetchInFlight = 0;
+  const fetchWaiters = [];
+  async function fetchGate() {
+    if (fetchInFlight >= 6) await new Promise((r) => fetchWaiters.push(r));
+    fetchInFlight++;
+  }
+  function fetchRelease() {
+    fetchInFlight--;
+    const next = fetchWaiters.shift();
+    if (next) next();
+  }
+
   async function fetchBuf(path) {
     if (cache.has(path)) return cache.get(path);
     const p = (async () => {
       let lastErr = null;
-      for (let round = 0; round < 4; round++) {
+      for (let round = 0; round < 6; round++) {
         for (const base of DATA_BASES) {
+          await fetchGate();
           try {
             const res = await fetch(`${base}/${path}`);
             if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
             return await res.arrayBuffer();
           } catch (e) {
             lastErr = e;
+          } finally {
+            fetchRelease();
           }
         }
-        if (round < 3) await sleep(300 * (round + 1));
+        if (round < 5) await sleep(400 * (round + 1));
       }
       throw lastErr || new Error(`${path}: fetch failed`);
     })();
@@ -76,6 +92,9 @@
           return tab < 0 ? [line, ""] : [line.slice(0, tab), line.slice(tab + 1)];
         })
       );
+      p.catch(() => {
+        if (wordShardCache.get(shard) === p) wordShardCache.delete(shard);
+      });
       wordShardCache.set(shard, p);
     }
     const lines = await wordShardCache.get(shard);
@@ -124,6 +143,9 @@
       }
       return { post, postOff, hpost, hpostOff };
     })();
+    p.catch(() => {
+      if (ruleCache.get(rl) === p) ruleCache.delete(rl);
+    });
     ruleCache.set(rl, p);
     return p;
   }
